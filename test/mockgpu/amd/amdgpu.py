@@ -30,6 +30,11 @@ regGUS_PERFCOUNTER_HI = 0x3643 + amd_gpu.GC_BASE__INST0_SEG1
 regSQ_THREAD_TRACE_BUF0_BASE_LO = 0x39e7 + amd_gpu.GC_BASE__INST0_SEG1
 regSQ_THREAD_TRACE_BUF0_BASE_HI = regSQ_THREAD_TRACE_BUF0_BASE
 
+# GFX9 places SQTT registers in UCONFIG and uses MODE to stop tracing.
+regGFX9_SQ_THREAD_TRACE_MODE = pm4.PACKET3_SET_UCONFIG_REG_START + 0x336
+regGFX9_SQ_THREAD_TRACE_WPTR = pm4.PACKET3_SET_UCONFIG_REG_START + 0x339
+regGFX9_SQ_THREAD_TRACE_STATUS = pm4.PACKET3_SET_UCONFIG_REG_START + 0x33a
+
 class SQTT_EVENTS:
   THREAD_TRACE_FINISH = 0x00000037
 
@@ -165,7 +170,12 @@ class PM4Executor(AMDQueue):
     _ = (info >> 8) & 0b1 # mem_engine
 
     if mem_space == 0 and mem_op == 1: mval = val # hack for memory barrier, should properly handle (req_req, reg_done)
-    elif mem_space == 0: mval = self.gpu.regs[addr_hi<<32|addr_lo]
+    elif mem_space == 0:
+      reg = addr_hi << 32 | addr_lo
+      # GFX9 WAIT_REG_MEM encodes this register relative to UCONFIG.
+      if self.gpu.arch == "cdna" and reg == regGFX9_SQ_THREAD_TRACE_STATUS - pm4.PACKET3_SET_UCONFIG_REG_START:
+        reg = regGFX9_SQ_THREAD_TRACE_STATUS
+      mval = self.gpu.regs[reg]
     elif mem_space == 1: mval = to_mv(self.gpu.translate_addr(addr_lo + (addr_hi << 32)), 4).cast('I')[0]
 
     mval &= mask
@@ -181,7 +191,12 @@ class PM4Executor(AMDQueue):
   def _exec_set_reg(self, n, off):
     reg = off + self._next_dword()
     for i in range(n):
-      self.gpu.regs[reg] = self._next_dword()
+      val = self._next_dword()
+      self.gpu.regs[reg] = val
+      if self.gpu.arch == "cdna" and reg == regGFX9_SQ_THREAD_TRACE_MODE and getbits(val, 21, 22) == 0:
+        # The mock generates no trace packets, so stopping leaves an idle, empty buffer.
+        self.gpu.regs[regGFX9_SQ_THREAD_TRACE_STATUS] = 0
+        self.gpu.regs[regGFX9_SQ_THREAD_TRACE_WPTR] = 0
       reg += 1
 
   def _exec_dispatch_direct(self, n):
