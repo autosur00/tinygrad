@@ -173,7 +173,7 @@ class PM4Executor(AMDQueue):
     elif mem_space == 0:
       reg = addr_hi << 32 | addr_lo
       # GFX9 WAIT_REG_MEM encodes this register relative to UCONFIG.
-      if self.gpu.arch == "cdna" and reg == regGFX9_SQ_THREAD_TRACE_STATUS - pm4.PACKET3_SET_UCONFIG_REG_START:
+      if self.gpu.arch in ("cdna", "cdna4") and reg == regGFX9_SQ_THREAD_TRACE_STATUS - pm4.PACKET3_SET_UCONFIG_REG_START:
         reg = regGFX9_SQ_THREAD_TRACE_STATUS
       mval = self.gpu.regs[reg]
     elif mem_space == 1: mval = to_mv(self.gpu.translate_addr(addr_lo + (addr_hi << 32)), 4).cast('I')[0]
@@ -193,7 +193,7 @@ class PM4Executor(AMDQueue):
     for i in range(n):
       val = self._next_dword()
       self.gpu.regs[reg] = val
-      if self.gpu.arch == "cdna" and reg == regGFX9_SQ_THREAD_TRACE_MODE and getbits(val, 21, 22) == 0:
+      if self.gpu.arch in ("cdna", "cdna4") and reg == regGFX9_SQ_THREAD_TRACE_MODE and getbits(val, 21, 22) == 0:
         # The mock generates no trace packets, so stopping leaves an idle, empty buffer.
         self.gpu.regs[regGFX9_SQ_THREAD_TRACE_STATUS] = 0
         self.gpu.regs[regGFX9_SQ_THREAD_TRACE_WPTR] = 0
