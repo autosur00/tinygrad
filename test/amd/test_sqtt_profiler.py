@@ -38,7 +38,7 @@ def map_sqtt(profile:list) -> list[dict]:
   load_amd_counters(data:=VizData(), profile)
   return [r for r in data.ctxs if r["name"].startswith("SQTT")]
 
-def custom_asm_cdna(A:UOp):
+def custom_asm_cdna(A:UOp, lds_size=96*1024):
   import tinygrad.runtime.autogen.amd.cdna.ins as cdna
   WAVE_SIZE = 64
   insts = [
@@ -80,7 +80,7 @@ def custom_asm_cdna(A:UOp):
     cdna.s_nop(0),
     cdna.s_endpgm(),
   ]
-  return custom_asm(A, insts, WAVE_SIZE*4, 96*1024)
+  return custom_asm(A, insts, WAVE_SIZE*4, lds_size)
 
 def custom_asm_rdna(A:UOp):
   import tinygrad.runtime.autogen.amd.rdna3.ins as rdna3
@@ -112,8 +112,11 @@ class TestSQTTProfiler(unittest.TestCase):
 
   def test_asm(self):
     t = Tensor.empty(1)
+    if self.arch in ("gfx942", "gfx950"):
+      asm = functools.partial(custom_asm_cdna, lds_size=(64 if self.arch == "gfx942" else 96)*1024)
+    else: asm = custom_asm_rdna
     with save_sqtt():
-      t.custom_kernel(fxn=custom_asm_cdna if self.arch == "gfx950" else custom_asm_rdna)[0].realize()
+      t.custom_kernel(fxn=asm)[0].realize()
 
   def test_setprio(self):
     if self.arch == "gfx950":
